@@ -1,0 +1,1 @@
+Put your Mixamo .fbx files in this folder. READ ME.txt lists the names.

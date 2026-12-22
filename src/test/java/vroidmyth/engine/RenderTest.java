@@ -20,7 +20,7 @@ public final class RenderTest {
         c.setInitialVisible(false);
         c.setWindowedMode(64, 64);
         c.disableAudio(true);
-        if (args[0].equals("gl3")) c.useOpenGL3(true, 3, 2);
+        if (args[0].equals("gl3")) c.setOpenGLEmulation(Lwjgl3ApplicationConfiguration.GLEmulation.GL30, 3, 2);
         new Lwjgl3Application(new ApplicationAdapter() {
             @Override public void create() {
                 try {
@@ -55,7 +55,7 @@ public final class RenderTest {
         for (int i = 0; i < 8; i++) {
             Avatar a = new Avatar(model);
             if (i >= 4) a.play(clip, true);
-            else a.express(faces[i]);
+            else a.express(faces[i], 1f);
             for (int f = 0; f < 45 + i * 25; f++) a.update(1 / 60f);
             Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST);
             Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);

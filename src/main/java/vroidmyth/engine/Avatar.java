@@ -23,9 +23,11 @@ public final class Avatar {
     private final Matrix4 m = new Matrix4();
     private final Random random = new Random();
     private Clip clip, previous;
-    private float time, previousTime, fade = 1, clock, nextBlink = 2, speed = 1;
+    private float time, previousTime, fade = 1, clock, nextBlink = 2, rate = 1, previousRate = 1;
+    /** Size of the head; 1 is the model's own. */
+    public float headScale = 1;
     private boolean loop, previousLoop;
-    private String expression = "neutral";
+    private final Map<String, Float> mood = new HashMap<>();
     private final Strand[] strands;
 
     private static final class Strand {
@@ -65,7 +67,13 @@ public final class Avatar {
 
     /** Starts a clip with a short crossfade; null plays the built-in idle. A clip already playing is left alone. */
     public void play(Clip next, boolean loop) {
+        play(next, loop, 1);
+    }
+
+    public void play(Clip next, boolean loop, float rate) {
         if (next == clip && loop && this.loop) return;
+        previousRate = this.rate;
+        this.rate = rate;
         previous = clip;
         previousTime = time;
         previousLoop = this.loop;
@@ -84,16 +92,17 @@ public final class Avatar {
         return clip != null && !loop && time >= clip.duration();
     }
 
-    /** A VRM 1.0 preset: neutral, happy, angry, sad, relaxed or surprised. */
-    public void express(String name) {
-        expression = name;
+    /** VRM 1.0 presets with their strengths: "happy", 1f, "aa", 0.5f. Nothing means neutral. */
+    public void express(Object... face) {
+        mood.clear();
+        for (int i = 0; i + 1 < face.length; i += 2) mood.put((String) face[i], (Float) face[i + 1]);
     }
 
     public void update(float dt) {
-        dt = Math.min(dt, 0.1f) * speed;
+        dt = Math.min(dt, 0.1f);
         clock += dt;
-        time += dt;
-        previousTime += dt;
+        time += dt * rate;
+        previousTime += dt * previousRate;
         fade = Math.min(1, fade + dt / FADE);
         pose();
         matrices();
@@ -164,7 +173,7 @@ public final class Avatar {
     }
 
     private void matrices() {
-        int h = model.bones.get("hips");
+        int h = model.bones.get("hips"), head = model.bones.get("head");
         for (int i : model.order) {
             VrmModel.Node n = model.nodes[i];
             v.set(n.t);
@@ -175,6 +184,7 @@ public final class Avatar {
             }
             world[i].set(v, local[i], n.s);
             if (n.parent >= 0) world[i].mulLeft(world[n.parent]);
+            if (i == head && headScale != 1) world[i].scale(headScale, headScale, headScale);
         }
     }
 
@@ -264,7 +274,7 @@ public final class Avatar {
         float step = Math.min(1, dt * 10);
         for (String e : model.expressions.keySet()) {
             if (e.startsWith("blink")) continue;
-            float w = face.containsKey(e) ? face.get(e) : 0, to = e.equals(expression) ? 1 : 0;
+            float w = face.containsKey(e) ? face.get(e) : 0, to = mood.containsKey(e) ? mood.get(e) : 0;
             w += (to - w) * step;
             face.put(e, Math.abs(w - to) < 0.01f ? to : w);
         }
@@ -274,7 +284,9 @@ public final class Avatar {
             blink = Math.max(0, 1 - Math.abs(2 * t - 1));
             if (t >= 1) nextBlink = clock + 1.5f + random.nextFloat() * 4;
         }
-        boolean open = expression.equals("neutral") || expression.equals("sad") || expression.equals("angry");
-        if (model.expressions.containsKey("blink")) face.put("blink", open ? blink : 0f);
+        // Smiles and wide eyes already move the eyelids; blinking on top would push them through the face.
+        if (mood.containsKey("happy") || mood.containsKey("relaxed") || mood.containsKey("surprised")) blink = 0;
+        if (mood.containsKey("blink")) blink = mood.get("blink");
+        if (model.expressions.containsKey("blink")) face.put("blink", blink);
     }
 }

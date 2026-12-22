@@ -1,0 +1,45 @@
+VROID AVATARS FOR WILDERMYTH
+
+INSTALL
+1. In Steam, right-click Wildermyth > Manage > Browse local files.
+2. Copy everything from this download (VRoidAvatars.jar, config.json and the
+   VRoidAvatars folder) into that folder, next to wildermyth.jar.
+   Say yes to replacing config.json.
+3. Put your .vrm files in VRoidAvatars/avatars.
+4. Start the game from Steam as usual.
+
+IN THE GAME
+Insert   opens the window where you pick an avatar for each hero
+Home     switches all avatars on or off
+Your heroes appear in the window once they are on screen in a campaign.
+Size and Head make an avatar or its head bigger or smaller.
+
+MIXAMO ANIMATIONS (optional)
+Without any, avatars stand, breathe and blink, and follow the game's own
+movements. To use your own, download from Mixamo as "FBX Binary" and put the
+files in VRoidAvatars/animations. The file name says when it plays:
+
+  idle     standing            hit      being hurt
+  walk     moving              block    blocking
+  melee    melee attacks       dodge    dodging
+  ranged   ranged attacks      death    falling
+  magic    magic attacks       interact using things
+  attack   any attack without a file of its own
+
+The word can be part of a longer name: "Standing Idle.fbx" works.
+For comics, name a file after the expression, such as happy, joy, angry, sad,
+grim, scared, surprised, talk; or "comic idle" for every panel.
+For animations only one avatar uses, make a folder in animations with the
+avatar's name (for Mira.vrm: animations/Mira) and put them there.
+Press Refresh in the window after adding files.
+
+GOOD TO KNOW
+Gear and transformations are not shown on avatars.
+If a game update or Steam's "verify files" removes the mod, copy config.json
+again. If something goes wrong, VRoidAvatars/log.txt says what.
+To change the keys, edit key.menu and key.toggle in VRoidAvatars/settings.txt
+(it appears after you change something in the window), with the game closed.
+
+UNINSTALL
+Copy config.json from "VRoidAvatars/original config" back over the one next to
+wildermyth.jar. You can then delete VRoidAvatars.jar and the VRoidAvatars folder.

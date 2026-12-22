@@ -25,10 +25,14 @@ public final class AvatarRenderer {
     /** GL 3.2 guarantees room for 85 bones of three vec4; larger skins are split. */
     private static final int MAX_BONES = 72, STRIDE = 16;
 
-    /** The finished picture. Colour is premultiplied by alpha, bottom row first. */
+    /** The finished picture, bottom row first. */
     public static final class Target {
-        public int texture, width, height;
-        private int fbo, depth;
+        /** Colour premultiplied by alpha. */
+        public int texture;
+        public int width, height;
+        /** The same picture with plain alpha, which is what the game's own images and shaders use. */
+        public com.badlogic.gdx.graphics.Texture image;
+        private int fbo, depth, imageFbo;
     }
 
     private static final class Batch {
@@ -47,7 +51,7 @@ public final class AvatarRenderer {
 
     private final Map<VrmModel, Mesh> meshes = new IdentityHashMap<>();
     private final Map<String, Integer> uniforms = new HashMap<>();
-    private int program, white;
+    private int program, white, resolve, triangle, triangleVao;
     private boolean core;
     private final IntBuffer ints = BufferUtils.newIntBuffer(16);
     private final ByteBuffer bools = BufferUtils.newByteBuffer(16);
@@ -56,6 +60,28 @@ public final class AvatarRenderer {
     private final Matrix4 skin = new Matrix4(), view = new Matrix4(), proj = new Matrix4(), tmp = new Matrix4();
     private final Vector3 light = new Vector3();
 
+    /** Divides by alpha, and spreads edge colours one pixel outwards so that smooth scaling shows no dark rim. */
+    private void resolve(Target t) {
+        gl().glBindFramebuffer(GL20.GL_FRAMEBUFFER, t.imageFbo);
+        gl().glDisable(GL20.GL_BLEND);
+        gl().glDisable(GL20.GL_DEPTH_TEST);
+        gl().glDisable(GL20.GL_CULL_FACE);
+        gl().glUseProgram(resolve);
+        gl().glUniform1i(gl().glGetUniformLocation(resolve, "u_tex"), 0);
+        gl().glUniform2f(gl().glGetUniformLocation(resolve, "u_px"), 1f / t.width, 1f / t.height);
+        if (core) Gdx.gl30.glBindVertexArray(triangleVao);
+        else for (int i = 1; i < 5; i++) gl().glDisableVertexAttribArray(i);
+        gl().glBindBuffer(GL20.GL_ARRAY_BUFFER, triangle);
+        gl().glEnableVertexAttribArray(0);
+        gl().glVertexAttribPointer(0, 2, GL20.GL_FLOAT, false, 8, 0);
+        gl().glDrawArrays(GL20.GL_TRIANGLES, 0, 3);
+    }
+
+    private static final String RESOLVE_VERTEX = "ATTR vec2 a_pos;\nVARY vec2 v_uv;\nvoid main() { v_uv = a_pos * 0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0); }\n";
+    private static final String RESOLVE_FRAGMENT = "uniform sampler2D u_tex;\nuniform vec2 u_px;\nVARY vec2 v_uv;\nvoid main() {\n vec4 c = TEX(u_tex, v_uv);\n"
+            + " vec4 s = c;\n if (c.a < 0.004) s = TEX(u_tex, v_uv + vec2(u_px.x, 0.0)) + TEX(u_tex, v_uv - vec2(u_px.x, 0.0))\n"
+            + "  + TEX(u_tex, v_uv + vec2(0.0, u_px.y)) + TEX(u_tex, v_uv - vec2(0.0, u_px.y));\n"
+            + " OUT = vec4(s.rgb / max(s.a, 0.004), c.a);\n}\n";
     private static final String VERTEX = "uniform mat4 u_viewProj;\nuniform vec4 u_bones[" + MAX_BONES * 3 + "];\nuniform float u_outline;\n"
             + "ATTR vec3 a_pos;\nATTR vec3 a_nor;\nATTR vec2 a_uv;\nATTR vec4 a_joints;\nATTR vec4 a_weights;\nVARY vec3 v_nor;\nVARY vec2 v_uv;\n"
             + "void main() {\n vec4 r0 = vec4(0.0), r1 = vec4(0.0), r2 = vec4(0.0);\n for (int i = 0; i < 4; i++) {\n"
@@ -79,18 +105,14 @@ public final class AvatarRenderer {
         return Gdx.gl20;
     }
 
-    private void init() {
-        if (program != 0) return;
-        String version = String.valueOf(gl().glGetString(GL20.GL_VERSION));
-        core = Gdx.gl30 != null && !version.startsWith("2.") && !version.startsWith("1.");
+    private int program(String vertex, String fragment, String... attrs) {
         String head = core ? "#version 150\n" : "#version 120\n";
-        String vs = head + (core ? "#define ATTR in\n#define VARY out\n" : "#define ATTR attribute\n#define VARY varying\n") + VERTEX;
+        String vs = head + (core ? "#define ATTR in\n#define VARY out\n" : "#define ATTR attribute\n#define VARY varying\n") + vertex;
         String fs = head + (core ? "#define VARY in\n#define TEX texture\nout vec4 o_color;\n#define OUT o_color\n"
-                : "#define VARY varying\n#define TEX texture2D\n#define OUT gl_FragColor\n") + FRAGMENT;
+                : "#define VARY varying\n#define TEX texture2D\n#define OUT gl_FragColor\n") + fragment;
         int p = gl().glCreateProgram(), v = shader(GL20.GL_VERTEX_SHADER, vs), f = shader(GL20.GL_FRAGMENT_SHADER, fs);
         gl().glAttachShader(p, v);
         gl().glAttachShader(p, f);
-        String[] attrs = {"a_pos", "a_nor", "a_uv", "a_joints", "a_weights"};
         for (int i = 0; i < attrs.length; i++) gl().glBindAttribLocation(p, i, attrs[i]);
         gl().glLinkProgram(p);
         ints.clear();
@@ -98,7 +120,26 @@ public final class AvatarRenderer {
         if (ints.get(0) == 0) throw new IllegalStateException("Avatar shader: " + gl().glGetProgramInfoLog(p));
         gl().glDeleteShader(v);
         gl().glDeleteShader(f);
-        program = p;
+        return p;
+    }
+
+    private void init() {
+        if (program != 0) return;
+        String version = String.valueOf(gl().glGetString(GL20.GL_VERSION));
+        core = Gdx.gl30 != null && !version.startsWith("2.") && !version.startsWith("1.");
+        program = program(VERTEX, FRAGMENT, "a_pos", "a_nor", "a_uv", "a_joints", "a_weights");
+        resolve = program(RESOLVE_VERTEX, RESOLVE_FRAGMENT, "a_pos");
+        FloatBuffer corners = BufferUtils.newFloatBuffer(6);
+        corners.put(new float[]{-1, -1, 3, -1, -1, 3});
+        ((java.nio.Buffer) corners).flip();
+        triangle = gl().glGenBuffer();
+        gl().glBindBuffer(GL20.GL_ARRAY_BUFFER, triangle);
+        gl().glBufferData(GL20.GL_ARRAY_BUFFER, 24, corners, GL20.GL_STATIC_DRAW);
+        if (core) {
+            ints.clear();
+            Gdx.gl30.glGenVertexArrays(1, ints);
+            triangleVao = ints.get(0);
+        }
         Pixmap w = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
         w.setColor(1, 1, 1, 1);
         w.fill();
@@ -123,6 +164,14 @@ public final class AvatarRenderer {
     }
 
     private static int texture(Pixmap p) {
+        if (p.getFormat() != Pixmap.Format.RGBA8888 && p.getFormat() != Pixmap.Format.RGB888) { // greyscale is gone from modern OpenGL
+            Pixmap c = new Pixmap(p.getWidth(), p.getHeight(), Pixmap.Format.RGBA8888);
+            c.setBlending(Pixmap.Blending.None);
+            c.drawPixmap(p, 0, 0);
+            int t = texture(c);
+            c.dispose();
+            return t;
+        }
         int t = gl().glGenTexture();
         gl().glBindTexture(GL20.GL_TEXTURE_2D, t);
         gl().glPixelStorei(GL20.GL_UNPACK_ALIGNMENT, 1);
@@ -167,6 +216,7 @@ public final class AvatarRenderer {
             }
             m.textures[i] = shared.get(d);
         }
+        java.util.Arrays.fill(model.textures, null); // on the graphics card now
         for (VrmModel.Primitive p : model.primitives) split(p, model, m);
         m.batches.sort((a, b) -> a.mat.blend != b.mat.blend ? (a.mat.blend ? 1 : -1) : Integer.compare(a.mat.order, b.mat.order));
         meshes.put(model, m);
@@ -290,9 +340,16 @@ public final class AvatarRenderer {
         dispose(t);
         t.width = w;
         t.height = h;
+        t.image = new com.badlogic.gdx.graphics.Texture(new com.badlogic.gdx.graphics.glutils.GLOnlyTextureData(w, h, 0,
+                core ? GL30.GL_RGBA8 : GL20.GL_RGBA, GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE));
+        gl().glBindTexture(GL20.GL_TEXTURE_2D, t.image.getTextureObjectHandle());
+        filter(GL20.GL_LINEAR, GL20.GL_CLAMP_TO_EDGE);
+        t.imageFbo = gl().glGenFramebuffer();
+        gl().glBindFramebuffer(GL20.GL_FRAMEBUFFER, t.imageFbo);
+        gl().glFramebufferTexture2D(GL20.GL_FRAMEBUFFER, GL20.GL_COLOR_ATTACHMENT0, GL20.GL_TEXTURE_2D, t.image.getTextureObjectHandle(), 0);
         t.texture = gl().glGenTexture();
         gl().glBindTexture(GL20.GL_TEXTURE_2D, t.texture);
-        gl().glTexImage2D(GL20.GL_TEXTURE_2D, 0, GL20.GL_RGBA, w, h, 0, GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, null);
+        gl().glTexImage2D(GL20.GL_TEXTURE_2D, 0, core ? GL30.GL_RGBA8 : GL20.GL_RGBA, w, h, 0, GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, null);
         filter(GL20.GL_LINEAR_MIPMAP_LINEAR, GL20.GL_CLAMP_TO_EDGE);
         t.depth = gl().glGenRenderbuffer();
         gl().glBindRenderbuffer(GL20.GL_RENDERBUFFER, t.depth);
@@ -308,8 +365,11 @@ public final class AvatarRenderer {
     public void dispose(Target t) {
         if (t.fbo != 0) gl().glDeleteFramebuffer(t.fbo);
         if (t.depth != 0) gl().glDeleteRenderbuffer(t.depth);
+        if (t.imageFbo != 0) gl().glDeleteFramebuffer(t.imageFbo);
         if (t.texture != 0) gl().glDeleteTexture(t.texture);
-        t.fbo = t.depth = t.texture = 0;
+        if (t.image != null) t.image.dispose();
+        t.image = null;
+        t.fbo = t.depth = t.texture = t.imageFbo = 0;
     }
 
     /**
@@ -354,6 +414,7 @@ public final class AvatarRenderer {
             Mesh m = mesh(a.model);
             prepare(t, width, height);
             draw(a, m, t, bottom, top, yaw);
+            resolve(t);
         } finally {
             if (core) Gdx.gl30.glBindVertexArray(vao);
             else {

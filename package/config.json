@@ -1,0 +1,10 @@
+{
+  "classPath": [
+    "VRoidAvatars.jar",
+    "wildermyth.jar"
+  ],
+  "mainClass": "vroidmyth.Launcher",
+  "vmArgs": [
+  	"-Xmx2g"
+  ]
+}
