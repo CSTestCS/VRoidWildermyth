@@ -17,10 +17,15 @@ import com.esotericsoftware.spine.attachments.RegionAttachment;
 import com.worldwalkergames.engine.*;
 import com.worldwalkergames.legacy.context.LegacyShaders;
 import com.worldwalkergames.legacy.context.LegacyViewDependencies;
+import com.worldwalkergames.legacy.context.ClientDataContext;
+import com.worldwalkergames.legacy.game.campaign.model.CampaignTime;
 import com.worldwalkergames.legacy.game.campaign.model.Hero;
 import com.worldwalkergames.legacy.game.mission.data.FigureAnimationState;
 import com.worldwalkergames.legacy.game.mission.data.Script;
-import com.worldwalkergames.legacy.game.model.Individual;
+import com.worldwalkergames.legacy.game.model.*;
+import com.worldwalkergames.legacy.game.model.item.Item;
+import com.worldwalkergames.legacy.game.model.status.*;
+import com.worldwalkergames.legacy.server.context.ServerDataContext;
 import com.worldwalkergames.legacy.render.componentrenderers.EnvironmentRenderContext;
 import com.worldwalkergames.legacy.render.componentrenderers.PuppetRenderer;
 import com.worldwalkergames.legacy.render.puppet.*;
@@ -158,6 +163,73 @@ public final class GameTest {
             return s;
         }
 
+        /** Name and traits, as the game would have given them. */
+        static void born(Entity e, String name, String sex, String origin, String dote, Stats first, Stats second) {
+            Status s = new Status();
+            s.name = name;
+            s.has.add(sex);
+            s.stats.put(first, 60f);
+            s.stats.put(second, 50f);
+            e.add(s);
+            History h = new History();
+            for (String id : new String[]{origin, dote, "event_" + name}) {
+                History.Entry x = new History.Entry();
+                x.id = id;
+                h.entries.add(x);
+            }
+            e.add(h);
+        }
+
+        static Item give(Entity e, Attachments.SlotTypes slot, String id, Item.ItemCategory c, Item.ItemSubCategory sub) {
+            Attachments at = Attachments.any(e);
+            if (at == null) e.add(at = new Attachments());
+            Entity x = new Entity();
+            x.id = new EID("item-" + id);
+            Item i = new Item();
+            i.itemId = id;
+            i.category = c;
+            i.subCategory = sub;
+            x.add(i);
+            at.slots.put(slot, i);
+            return i;
+        }
+
+        /** Made-up item art: a line of rectangles x, y (from the top), width, height, colour. */
+        static void art(String name, int w, int h, int... boxes) {
+            Pixmap p = new Pixmap(w, h, Pixmap.Format.RGBA8888);
+            for (int i = 0; i < boxes.length; i += 5) {
+                p.setColor(boxes[i + 4]);
+                p.fillRectangle(boxes[i], boxes[i + 1], boxes[i + 2], boxes[i + 3]);
+            }
+            FileHandle f = Gdx.files.local("figures/images/human/items/item_" + name + ".png");
+            f.parent().mkdirs();
+            PixmapIO.writePNG(f, p);
+            SkinLayer l = new SkinLayer();
+            l.name = "item_" + name;
+            ServerDataContext.ItemDTO d = new ServerDataContext.ItemDTO();
+            d.layers = new SkinLayer[]{l};
+            ServerDataContext.ITEMS.itemsById.put(name, d);
+        }
+
+        /** What the character sheet does: a copy with a new random ID, in a group of its own, without telling anyone. */
+        Shown sheet(Entity of, String id) {
+            Shown s = person(id, "comic", true, "idle", 0);
+            for (Component c : new Component[]{Status.any(of), History.any(of), Attachments.any(of)}) if (c != null) {
+                Entity was = c.parent;
+                s.entity.add(c);
+                c.parent = was;
+            }
+            s.entity.parentCollection = new EntitiesCollection();
+            s.entity.parentCollection.list.add(s.entity);
+            return s;
+        }
+
+        static Roster.Person who(Shown s) throws Exception {
+            java.lang.reflect.Method m = Mod.class.getDeclaredMethod("person", Entity.class);
+            m.setAccessible(true);
+            return (Roster.Person) m.invoke(null, s.entity);
+        }
+
         void script(Shown s, String id) throws Exception {
             if (s.scripts == null) {
                 s.scripts = blank(FigureAnimationState.class);
@@ -210,6 +282,7 @@ public final class GameTest {
             set(battlefield, PuppetRenderer.class, "renderer", new SkeletonMeshRenderer());
             deps = blank(LegacyViewDependencies.class);
             deps.polyBatch = poly;
+            deps.dataContext = blank(ClientDataContext.class);
             LegacyShaders ls = blank(LegacyShaders.class);
             set(ls, LegacyShaders.class, "fancyBatch", shader);
             deps.shaders = ls;
@@ -240,9 +313,97 @@ public final class GameTest {
                 cast.list.add(all[i].entity);
                 all[i].entity.parentCollection = cast;
             }
+            Entity time = new Entity();
+            time.add(new CampaignTime());
+            cast.list.add(time);
+            // Two of them share a first name, two a full name.
+            born(a.entity, "Mira Ashwood", "female", "origin_forest", "dote_cats", Stats.POET, Stats.LONER);
+            born(b.entity, "Mira Stone", "female", "origin_town", "dote_maps", Stats.LEADER, Stats.HOTHEAD);
+            born(walker.entity, "Tobin Reed", "male", "origin_farm", "dote_songs", Stats.GOOFBALL, Stats.SNARK);
+            born(fallen.entity, "Tobin Reed", "male", "origin_sea", "dote_knots", Stats.HEALER, Stats.COWARD);
+            born(clone.entity, "Mira Ashwood", "female", "origin_forest", "dote_cats", Stats.POET, Stats.LONER);
+            art("sword", 200, 600, 92, 30, 16, 470, 0xd8e0f0ff, 50, 480, 100, 16, 0xe0b040ff, 92, 496, 16, 80, 0x804020ff);
+            art("shield", 300, 300, 40, 30, 220, 240, 0xb03030ff, 130, 60, 40, 180, 0xf0d060ff);
+            art("staff", 160, 900, 72, 20, 16, 860, 0x905828ff, 50, 20, 60, 60, 0x40e0c0ff);
+            art("axe", 260, 500, 100, 30, 16, 450, 0x805030ff, 116, 40, 100, 120, 0xd0d8e0ff);
+            art("bow", 300, 700, 200, 250, 24, 200, 0x906030ff, 140, 100, 60, 150, 0x906030ff, 140, 450, 60, 150, 0x906030ff, 136, 100, 4, 500, 0xffffffff);
+            give(a.entity, Attachments.SlotTypes.MAIN_HAND, "sword", Item.ItemCategory.sword, null);
+            give(a.entity, Attachments.SlotTypes.OFF_HAND, "shield", Item.ItemCategory.offHand, null);
+            give(b.entity, Attachments.SlotTypes.MAIN_HAND, "staff", Item.ItemCategory.staff, null);
+            give(walker.entity, Attachments.SlotTypes.MAIN_HAND, "axe", Item.ItemCategory.axe, null);
+            give(clone.entity, Attachments.SlotTypes.MAIN_HAND, "bow", Item.ItemCategory.bow, null);
             Mod.cloned(clone.entity, a.entity);
+            // Settings from the first version, by the game's ID.
+            Gdx.files.absolute(new File(Mod.FOLDER, "settings.txt").getPath()).writeString("hero.hero-a.avatar=hero\nhero.hero-a.size=1.1\n", false);
             Mod.frame(host(deps));
-            for (String h : new String[]{"hero-a", "hero-b", "hero-c", "hero-d", "npc"}) Mod.settings.assign(h, "hero");
+            for (Shown s : new Shown[]{a, b, walker, fallen}) if (s != a) Mod.settings.assign(who(s), "hero");
+            check("choices from version 1 are kept", "hero".equals(Mod.settings.avatar(who(a))) && Mod.settings.size(who(a)) == 1.1f);
+            identity();
+        }
+
+        vroidmyth.engine.Avatar dressed(Shown s) throws Exception {
+            vroidmyth.engine.Avatar v = new vroidmyth.engine.Avatar(Mod.library.model("hero"));
+            for (int i = 0; i < 100; i++) {
+                Gear.dress(v, s.state);
+                Thread.sleep(i < 5 ? 60 : 1);
+            }
+            return v;
+        }
+
+        void items() throws Exception {
+            Attachments at = Attachments.any(a.entity);
+            Item sword = at.itemBySlot(Attachments.SlotTypes.MAIN_HAND);
+            vroidmyth.engine.Avatar v = dressed(a);
+            check("weapon in the right hand, shield in the left", v.right != null && v.left != null && v.left.hold == vroidmyth.engine.Prop.Hold.SHIELD);
+            v = dressed(clone);
+            check("bow in the left hand", v.right == null && v.left != null);
+            at.inactive.add(sword.id());
+            v = dressed(a);
+            check("sheathed weapon is not in the hand", v.right == null && v.left != null);
+            at.inactive.clear();
+            Item off = at.slots.put(Attachments.SlotTypes.OFF_HAND, sword);
+            v = dressed(a);
+            check("two-handed weapon appears once", v.right != null && v.left == null);
+            at.slots.put(Attachments.SlotTypes.OFF_HAND, off);
+            Mod.settings.toggleItems();
+            v = dressed(a);
+            check("items can be switched off", v.right == null && v.left == null);
+            Mod.settings.toggleItems();
+            Individual.Layer l = new Individual.Layer(); // as the game describes it: handle 60 pixels up, tinted red
+            l.name = "item_sword";
+            l.origin = new Vector2(100, 60);
+            l.multiplyColor = new com.worldwalkergames.render.FColor(1, 0, 0, 1);
+            a.individual.layers.add(l);
+            v = dressed(a);
+            check("the game's own handle position is used", v.right != null && Math.abs(v.right.gripY - 0.065f) < 0.01f);
+            a.individual.layers.clear();
+            Item odd = give(a.entity, Attachments.SlotTypes.MAIN_HAND, "missing", Item.ItemCategory.mace, null);
+            v = dressed(a);
+            check("item without a picture leaves the hand empty", v.right == null && v.left != null);
+            at.slots.put(Attachments.SlotTypes.MAIN_HAND, sword);
+        }
+
+        void identity() throws Exception {
+            Shown one = sheet(a.entity, "random-1"), two = sheet(a.entity, "random-2");
+            check("character sheet's copy is the hero", who(one) == who(a) && who(two) == who(a));
+            check("same first name, different hero", who(a) != who(b));
+            check("same full name, different hero", who(walker) != who(fallen));
+            check("copies of namesakes go to the right one", who(sheet(walker.entity, "random-3")) == who(walker) && who(sheet(fallen.entity, "random-4")) == who(fallen));
+            // After a restart, in another campaign with other IDs.
+            Settings later = new Settings(new File(Mod.FOLDER, "settings.txt"));
+            Roster fresh = new Roster(later);
+            Shown again = sheet(a.entity, "other-campaign-7");
+            check("recognised after a restart under a new ID", "hero".equals(later.avatar(fresh.of(again.entity, "other-campaign-7", deps, 0))));
+            // Renamed by the player: first only in the sheet's copy, then for real.
+            Status.any(a.entity).name = "Mira Nightfall";
+            check("copy being renamed is still the hero", fresh.of(sheet(a.entity, "random-5").entity, "random-5", deps, 0).name.equals("Mira Ashwood"));
+            Roster.Person renamed = fresh.of(a.entity, "hero-a", deps, 0);
+            check("rename is followed", "hero".equals(later.avatar(renamed)) && renamed.name.equals("Mira Nightfall"));
+            Status.any(a.entity).name = "Mira Ashwood";
+            fresh.of(a.entity, "hero-a", deps, 100);
+            Status.any(b.entity).stats.put(Stats.ROMANTIC, 90f);
+            Status.any(b.entity).stats.put(Stats.POET, 80f);
+            check("one changed trait does not lose the hero", "hero".equals(later.avatar(new Roster(later).of(sheet(b.entity, "random-6").entity, "random-6", deps, 0))));
         }
 
         /** Something with the same fields as the game's main object. */
@@ -329,7 +490,7 @@ public final class GameTest {
                     System.out.println("      " + cost / frames + " ms per frame on this machine's software OpenGL");
                     next();
                 } else if (step == 2) {
-                    Gdx.input.getInputProcessor();
+                    items();
                     next();
                 } else if (step == 3) {
                     check("switched off, the picture is exactly the game's own", differing(before, shot("3-off-again.png"), 0, 0, 1280, 720) == 0);
@@ -344,13 +505,17 @@ public final class GameTest {
                         java.lang.reflect.Method m = Mod.class.getDeclaredMethod("menu");
                         m.setAccessible(true);
                         ((Menu) m.invoke(null)).toggle();
-                        check("menu lists the four heroes, not the villager or the copies", Mod.heroes(deps).size() == 4);
+                        Shown sheet = sheet(a.entity, "random-9");
+                        PuppetUtil.validateInstance(null, "comic", sheet.state); // the character sheet is open
+                        java.util.List<Roster.Person> list = Mod.heroes();
+                        System.out.println("      menu: " + Roster.labels(list).values());
+                        check("menu lists the four heroes once each, by full name", list.size() == 4 && Roster.labels(list).values().containsAll(java.util.Arrays.asList("Mira Ashwood", "Mira Stone", "Tobin Reed", "Tobin Reed (2)")));
                         check("menu takes the input", Gdx.input.getInputProcessor() instanceof Menu);
                         next();
                     }
                 } else if (step == 5) {
-                    Mod.settings.assign("hero-b", null);
-                    Mod.settings.assign("hero-d", "broken");
+                    Mod.settings.assign(who(b), null);
+                    Mod.settings.assign(who(fallen), "broken");
                     if (frames == 30) {
                         Mod.frame(host);
                         shot("5-menu.png");
@@ -359,7 +524,7 @@ public final class GameTest {
                         next();
                     }
                 } else if (step == 6) {
-                    check("settings are remembered", "hero".equals(new Settings(new File(Mod.FOLDER, "settings.txt")).avatar("hero-a")));
+                    check("settings are remembered", "hero".equals(new Settings(new File(Mod.FOLDER, "settings.txt")).avatar(who(a))));
                     System.out.println(failures == 0 ? "PASS" : failures + " FAILED");
                     System.out.flush();
                     Runtime.getRuntime().halt(failures);

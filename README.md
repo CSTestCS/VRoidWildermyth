@@ -7,8 +7,9 @@ Installing, keys and animation file names: [package/VRoidAvatars/READ ME.txt](pa
 
 ## Status
 
-Tested outside the full game: the game's real skeleton, battlefield and portrait drawing code, with the hooks
-installed, on Java 8 and 21 with the game's versions of libGDX and LWJGL. Not yet tested in a full copy of the game.
+The first version is confirmed to work in the Steam game. Recognising heroes by name and traits, and items in hands, are
+so far tested outside it: with the game's real skeleton, battlefield and portrait drawing code, the hooks installed, and
+made-up item pictures, on Java 8 and 21 with the game's versions of libGDX and LWJGL.
 
 ## How it works
 
@@ -17,10 +18,15 @@ installed, on Java 8 and 21 with the game's versions of libGDX and LWJGL. Not ye
 - Every hero the game draws goes through one method, `SkeletonMeshRenderer.draw`. For heroes with an avatar, `Figure`
   renders the avatar to a texture and hands it to the game as if it were the hero's artwork, so lighting, fading and
   position are the game's own.
+- `Roster` decides who a hero is. The game gives every copy of a hero (character sheet, promotion, comic) a new random
+  ID, so heroes are matched by full name plus sex, origin, anecdote, motivation and strongest personality traits, of
+  which half may differ. The game's ID is only used to follow a hero through a change of name.
+- `Gear` finds what the drawn copy holds and builds a picture from the game's own item layers; `engine/Prop` puts it in
+  the fist, turned about its length to face the viewer.
 - `Actions` maps the game's animation scripts and comic expressions to animation files and VRM expressions.
 - `engine/` loads VRM 0.x and 1.0 and Mixamo FBX files, and does posing, hair physics and toon shading.
 
-Not supported: gear and transformations on avatars.
+Not supported: armor and transformations on avatars.
 
 ## Building
 

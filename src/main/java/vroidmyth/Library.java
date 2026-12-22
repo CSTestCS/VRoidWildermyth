@@ -21,12 +21,17 @@ final class Library {
     private final Map<File, Object> clips = new ConcurrentHashMap<>();
     private volatile Map<String, File> clipFiles = new ConcurrentHashMap<>();
     private static final Object LOADING = new Object();
-    private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "vroid-avatars");
-        t.setDaemon(true);
-        t.setPriority(Thread.MIN_PRIORITY);
-        return t;
-    });
+    private final ExecutorService worker = thread("vroid-avatars"), pictures = thread("vroid-items");
+
+    private static ExecutorService thread(String name) {
+        return Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, name);
+            t.setDaemon(true);
+            t.setPriority(Thread.MIN_PRIORITY);
+            return t;
+        });
+    }
+
     volatile List<String> names = new ArrayList<>();
     int clipCount;
 
@@ -95,6 +100,11 @@ final class Library {
             });
         }
         return null;
+    }
+
+    /** For pictures of items, which should not have to wait for big files. */
+    void later(Runnable r) {
+        pictures.execute(r);
     }
 
     String problem(String name) {

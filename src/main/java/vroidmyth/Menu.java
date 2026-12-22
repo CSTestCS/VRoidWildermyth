@@ -14,7 +14,6 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.utils.Align;
-import com.worldwalkergames.legacy.context.LegacyViewDependencies;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -138,7 +137,7 @@ final class Menu extends InputAdapter {
         return over && clicked;
     }
 
-    void draw(LegacyViewDependencies d) {
+    void draw() {
         noticeFor -= Gdx.graphics.getDeltaTime();
         if (!open && noticeFor <= 0) return;
         int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
@@ -155,7 +154,7 @@ final class Menu extends InputAdapter {
         batch.setProjectionMatrix(screen.setToOrtho2D(0, 0, w, h));
         batch.begin();
         try {
-            if (open) window(Mod.heroes(d), w, h);
+            if (open) window(Mod.heroes(), w, h);
             else {
                 font.getData().setScale(s);
                 layout.setText(font, notice);
@@ -169,7 +168,7 @@ final class Menu extends InputAdapter {
         }
     }
 
-    private void window(List<Mod.Person> heroes, int w, int h) {
+    private void window(List<Roster.Person> heroes, int w, int h) {
         Settings set = Mod.settings;
         Library lib = Mod.library;
         float pw = 760 * s, ph = 500 * s, x = (w - pw) / 2, y = (h - ph) / 2, pad = 24 * s;
@@ -178,6 +177,7 @@ final class Menu extends InputAdapter {
         float line = y + ph - 32 * s;
         text("VRoid Avatars", x + pad, line, 300 * s, Align.left, INK, 1.5f);
         if (button("Avatars: " + (set.enabled ? "ON" : "OFF") + "  (" + key("toggle", Input.Keys.HOME) + ")", x + pw - pad - 170 * s, line, 170 * s)) set.toggle();
+        if (button("Items in hands: " + (set.items() ? "ON" : "OFF"), x + pw - pad - 340 * s, line, 160 * s)) set.toggleItems();
         line -= 44 * s;
         text("Hero", x + pad, line, 150 * s, Align.left, FAINT, 1);
         text("Avatar", x + 190 * s, line, 270 * s, Align.center, FAINT, 1);
@@ -189,18 +189,19 @@ final class Menu extends InputAdapter {
         else if (names.isEmpty()) text("No avatars found. Put .vrm files in VRoidAvatars/avatars, then press Refresh.", x + pad, y + 72 * s, pw - 2 * pad, Align.left, BAD, 1);
         scroll = Math.max(0, Math.min(scroll, heroes.size() - ROWS));
         String problem = null;
+        java.util.Map<Roster.Person, String> labels = Roster.labels(heroes);
         for (int i = scroll; i < heroes.size() && i < scroll + ROWS; i++, line -= 38 * s) {
-            Mod.Person p = heroes.get(i);
-            String avatar = set.avatar(p.id);
-            text(p.name, x + pad, line, 150 * s, Align.left, INK, 1.1f);
+            Roster.Person p = heroes.get(i);
+            String avatar = set.avatar(p);
+            text(labels.get(p), x + pad, line, 160 * s, Align.left, INK, 1.1f);
             int at = avatar == null ? -1 : names.indexOf(avatar), n = names.size();
             // One step before the first avatar is "none": the hero as drawn by the game.
             boolean back = button("<", x + 190 * s, line, 28 * s), next = button(">", x + 432 * s, line, 28 * s);
             if ((back || next) && n > 0) {
                 int to = Math.floorMod(at + 1 + (next ? 1 : -1), n + 1) - 1;
-                set.assign(p.id, to < 0 ? null : names.get(to));
+                set.assign(p, to < 0 ? null : names.get(to));
                 if (to >= 0) lib.model(names.get(to));
-            } else if (back || next) set.assign(p.id, null);
+            } else if (back || next) set.assign(p, null);
             String label = avatar == null ? "none" : avatar;
             Color c = avatar == null ? FAINT : INK;
             if (avatar != null) {
@@ -212,8 +213,8 @@ final class Menu extends InputAdapter {
             }
             text(label, x + 224 * s, line, 202 * s, Align.center, c, 1);
             if (avatar == null) continue;
-            number(p.id, "size", set.size(p.id), x + 480 * s, line);
-            number(p.id, "head", set.head(p.id), x + 618 * s, line);
+            number(p, "size", set.size(p), x + 480 * s, line);
+            number(p, "head", set.head(p), x + 618 * s, line);
         }
         if (heroes.size() > ROWS) text((scroll + 1) + "-" + Math.min(heroes.size(), scroll + ROWS) + " of " + heroes.size() + ", scroll for more", x + pad, y + 60 * s, pw - 2 * pad, Align.right, FAINT, 0.9f);
         if (problem != null) text(problem, x + pad, y + 60 * s, (pw - 2 * pad) * (heroes.size() > ROWS ? 0.7f : 1), Align.left, BAD, 0.95f);
@@ -222,7 +223,7 @@ final class Menu extends InputAdapter {
         if (button("Close  (" + key("menu", Input.Keys.INSERT) + ")", x + pw - pad - 110 * s, y + 28 * s, 110 * s)) toggle();
     }
 
-    private void number(String hero, String what, float v, float x, float y) {
+    private void number(Roster.Person hero, String what, float v, float x, float y) {
         if (button("-", x, y, 28 * s)) Mod.settings.resize(hero, what, Math.max(0.5f, v - 0.05f));
         text(Math.round(v * 100) + "%", x + 32 * s, y, 54 * s, Align.center, INK, 1);
         if (button("+", x + 90 * s, y, 28 * s)) Mod.settings.resize(hero, what, Math.min(2.5f, v + 0.05f));

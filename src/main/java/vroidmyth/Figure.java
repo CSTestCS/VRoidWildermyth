@@ -42,6 +42,7 @@ final class Figure {
     private final boolean mission;
     private final AvatarRenderer.Target target = new AvatarRenderer.Target();
     long lastFrame = -1;
+    private long dressed = -1;
     private int size, wanted = 256;
     private float shrinkAfter, yaw, walkFor;
     private boolean turned, upright;
@@ -181,6 +182,10 @@ final class Figure {
         if (fresh) {
             float dt = lastFrame < 0 ? 0 : Math.min(0.1f, Gdx.graphics.getDeltaTime());
             avatar.headScale = headSize;
+            if (frame - dressed >= 6 || dressed < 0) {
+                Gear.dress(avatar, state);
+                dressed = frame;
+            }
             act(puppet, state, dt);
             float to = mirrored ? -28 : 28;
             yaw = turned ? yaw + (to - yaw) * Math.min(1, dt * 10) : to;

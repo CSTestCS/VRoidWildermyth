@@ -60,6 +60,9 @@ public final class Mod {
     };
     private static final Map<String, Figure> figures = new HashMap<>();
     static Settings settings;
+    private static Roster roster;
+    /** The game's main services, once it has started. */
+    static LegacyViewDependencies game;
     static Library library;
     private static Menu menu;
     private static int errors;
@@ -71,6 +74,7 @@ public final class Mod {
     private static boolean start() {
         if (settings == null) {
             settings = new Settings(new File(FOLDER, "settings.txt"));
+            roster = new Roster(settings);
             library = new Library(FOLDER);
         }
         return !broken;
@@ -174,8 +178,10 @@ public final class Mod {
             if (!start() || !settings.enabled) return false;
             PuppetInstance puppet = b.puppet.get();
             PuppetRenderState state = b.state.get();
-            String hero = original(b.entity), name = settings.avatar(hero);
-            if (name == null || puppet == null || state == null) return false;
+            if (puppet == null || state == null || state.getParentEntity() == null) return false;
+            Roster.Person hero = person(state.getParentEntity());
+            String name = settings.avatar(hero);
+            if (name == null) return false;
             VrmModel model = library.model(name);
             if (model == null) return false;
             String at = b.entity + "|" + b.key + "|" + System.identityHashCode(state); // survives the game rebuilding its puppet
@@ -204,7 +210,8 @@ public final class Mod {
             }
             if (Gdx.input.isKeyJustPressed(settings.key("menu", Input.Keys.INSERT))) menu().toggle();
             for (EntitiesCollection all : onScreen()) transformed(all);
-            menu().draw(dependencies(app));
+            game = dependencies(app);
+            menu().draw();
             long now = Gdx.graphics.getFrameId();
             for (Iterator<Figure> i = figures.values().iterator(); i.hasNext(); ) {
                 Figure f = i.next();
@@ -216,6 +223,10 @@ public final class Mod {
         } catch (Throwable t) {
             failed("frame", t);
         }
+    }
+
+    private static Roster.Person person(Entity e) {
+        return roster.of(e, original(e.id == null ? "" : e.id.toString()), game, Gdx.graphics.getFrameId());
     }
 
     private static Menu menu() {
@@ -244,28 +255,13 @@ public final class Mod {
             if (!e.getKey().equals(e.getValue())) copies.put(e.getValue().toString(), original(e.getKey().toString()));
     }
 
-    static final class Person {
-        String id, name;
-    }
-
-    static List<Person> heroes(LegacyViewDependencies d) {
-        List<Person> out = new ArrayList<>();
-        java.util.Set<String> listed = new java.util.HashSet<>();
+    /** Everyone on screen, once each: a hero and the character sheet's copy of that hero are one person. */
+    static List<Roster.Person> heroes() {
+        List<Roster.Person> out = new ArrayList<>();
         for (EntitiesCollection all : onScreen()) for (Hero h : Hero.all(all)) {
             Entity e = h.getParentEntity();
-            if (e == null || e.id == null) continue;
-            Person p = new Person();
-            p.id = original(e.id.toString());
-            if (!listed.add(p.id)) continue;
-            try {
-                p.name = d == null || d.gameStrings == null ? null : d.gameStrings.shortName(all, e);
-            } catch (RuntimeException x) {
-                p.name = null;
-            }
-            if (p.name == null || p.name.isEmpty()) p.name = "Hero " + p.id;
-            out.add(p);
+            if (e != null && e.id != null) out.add(person(e));
         }
-        out.sort((a, b) -> a.name.compareToIgnoreCase(b.name));
-        return out;
+        return Roster.distinct(out);
     }
 }

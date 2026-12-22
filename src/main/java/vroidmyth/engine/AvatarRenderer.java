@@ -51,7 +51,7 @@ public final class AvatarRenderer {
 
     private final Map<VrmModel, Mesh> meshes = new IdentityHashMap<>();
     private final Map<String, Integer> uniforms = new HashMap<>();
-    private int program, white, resolve, triangle, triangleVao;
+    private int program, white, resolve, triangle, triangleVao, card, cardVbo, cardVao;
     private boolean core;
     private final IntBuffer ints = BufferUtils.newIntBuffer(16);
     private final ByteBuffer bools = BufferUtils.newByteBuffer(16);
@@ -82,6 +82,8 @@ public final class AvatarRenderer {
             + " vec4 s = c;\n if (c.a < 0.004) s = TEX(u_tex, v_uv + vec2(u_px.x, 0.0)) + TEX(u_tex, v_uv - vec2(u_px.x, 0.0))\n"
             + "  + TEX(u_tex, v_uv + vec2(0.0, u_px.y)) + TEX(u_tex, v_uv - vec2(0.0, u_px.y));\n"
             + " OUT = vec4(s.rgb / max(s.a, 0.004), c.a);\n}\n";
+    private static final String CARD_VERTEX = "uniform mat4 u_viewProj;\nATTR vec3 a_pos;\nATTR vec2 a_uv;\nVARY vec2 v_uv;\nvoid main() { v_uv = a_uv; gl_Position = u_viewProj * vec4(a_pos, 1.0); }\n";
+    private static final String CARD_FRAGMENT = "uniform sampler2D u_tex;\nVARY vec2 v_uv;\nvoid main() {\n vec4 c = TEX(u_tex, v_uv);\n if (c.a < 0.1) discard;\n OUT = c;\n}\n";
     private static final String VERTEX = "uniform mat4 u_viewProj;\nuniform vec4 u_bones[" + MAX_BONES * 3 + "];\nuniform float u_outline;\n"
             + "ATTR vec3 a_pos;\nATTR vec3 a_nor;\nATTR vec2 a_uv;\nATTR vec4 a_joints;\nATTR vec4 a_weights;\nVARY vec3 v_nor;\nVARY vec2 v_uv;\n"
             + "void main() {\n vec4 r0 = vec4(0.0), r1 = vec4(0.0), r2 = vec4(0.0);\n for (int i = 0; i < 4; i++) {\n"
@@ -135,10 +137,15 @@ public final class AvatarRenderer {
         triangle = gl().glGenBuffer();
         gl().glBindBuffer(GL20.GL_ARRAY_BUFFER, triangle);
         gl().glBufferData(GL20.GL_ARRAY_BUFFER, 24, corners, GL20.GL_STATIC_DRAW);
+        card = program(CARD_VERTEX, CARD_FRAGMENT, "a_pos", "a_uv");
+        cardVbo = gl().glGenBuffer();
         if (core) {
             ints.clear();
             Gdx.gl30.glGenVertexArrays(1, ints);
             triangleVao = ints.get(0);
+            ints.clear();
+            Gdx.gl30.glGenVertexArrays(1, ints);
+            cardVao = ints.get(0);
         }
         Pixmap w = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
         w.setColor(1, 1, 1, 1);
@@ -477,10 +484,57 @@ public final class AvatarRenderer {
         for (Batch b : m.batches) morph(b, a);
         for (Batch b : m.batches) if (!b.mat.blend) draw(a, m, b, false);
         for (Batch b : m.batches) if (!b.mat.blend && b.mat.outlineWidth > 0) draw(a, m, b, true);
+        if (a.right != null) held(a, a.right, false, tmp);
+        if (a.left != null) held(a, a.left, true, tmp);
+        gl().glUseProgram(program);
         for (Batch b : m.batches) if (b.mat.blend) draw(a, m, b, false);
         gl().glActiveTexture(GL20.GL_TEXTURE0);
         gl().glBindTexture(GL20.GL_TEXTURE_2D, t.texture);
         gl().glGenerateMipmap(GL20.GL_TEXTURE_2D);
+    }
+
+    private final Prop.Place at = new Prop.Place();
+    private final Vector3 eye = new Vector3(), side = new Vector3();
+    private final FloatBuffer corners = BufferUtils.newFloatBuffer(20);
+
+    /** Draws an item's picture at the hand, turned about its own length to show its flat side. */
+    private void held(Avatar a, Prop p, boolean left, Matrix4 viewProj) {
+        if (p.texture == 0) {
+            p.texture = texture(p.image);
+            filter(GL20.GL_LINEAR_MIPMAP_LINEAR, GL20.GL_CLAMP_TO_EDGE);
+            p.image.dispose();
+            p.image = null;
+        }
+        eye.set(view.val[Matrix4.M20], view.val[Matrix4.M21], view.val[Matrix4.M22]).nor();
+        a.place(left, eye, at);
+        side.set(at.up).crs(eye).nor();
+        // The edge of an axe faces away from the fist.
+        boolean flip = p.hold != Prop.Hold.SHIELD && p.hold != Prop.Hold.PALM && side.dot(at.edge) > 0 != p.edgeRight;
+        float h = p.height * a.model.height, w = p.width * a.model.height * (flip ? -1 : 1);
+        ((java.nio.Buffer) corners).clear();
+        for (int i = 0; i < 4; i++) {
+            float x = i & 1, y = i >> 1, sx = (x - p.gripX) * w, sy = (y - p.gripY) * h;
+            corners.put(at.grip.x + side.x * sx + at.up.x * sy).put(at.grip.y + side.y * sx + at.up.y * sy).put(at.grip.z + side.z * sx + at.up.z * sy).put(x).put(1 - y);
+        }
+        ((java.nio.Buffer) corners).flip();
+        gl().glUseProgram(card);
+        gl().glUniformMatrix4fv(gl().glGetUniformLocation(card, "u_viewProj"), 1, false, viewProj.val, 0);
+        gl().glUniform1i(gl().glGetUniformLocation(card, "u_tex"), 0);
+        gl().glActiveTexture(GL20.GL_TEXTURE0);
+        gl().glBindTexture(GL20.GL_TEXTURE_2D, p.texture);
+        if (core) Gdx.gl30.glBindVertexArray(cardVao);
+        else for (int i = 2; i < 5; i++) gl().glDisableVertexAttribArray(i);
+        gl().glBindBuffer(GL20.GL_ARRAY_BUFFER, cardVbo);
+        gl().glBufferData(GL20.GL_ARRAY_BUFFER, 80, corners, GL20.GL_DYNAMIC_DRAW);
+        gl().glEnableVertexAttribArray(0);
+        gl().glVertexAttribPointer(0, 3, GL20.GL_FLOAT, false, 20, 0);
+        gl().glEnableVertexAttribArray(1);
+        gl().glVertexAttribPointer(1, 2, GL20.GL_FLOAT, false, 20, 12);
+        gl().glDisable(GL20.GL_CULL_FACE);
+        gl().glDepthMask(true);
+        gl().glBlendFuncSeparate(GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_ALPHA, GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        gl().glDrawArrays(GL20.GL_TRIANGLE_STRIP, 0, 4);
+        gl().glBlendFuncSeparate(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_ALPHA);
     }
 
     private void draw(Avatar a, Mesh m, Batch b, boolean outline) {

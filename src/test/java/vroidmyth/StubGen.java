@@ -61,6 +61,7 @@ public final class StubGen implements Opcodes {
         for (String c : new String[]{"legacy/game/model/Attachments", "legacy/game/model/status/Status", "legacy/game/model/Status", "legacy/game/model/Item", "legacy/game/model/item/Item"})
             parents.put(g + c, g + "engine/Component");
         parents.put(g + "legacy/game/mission/MissionToClientSerializer", g + "serialization/Serializer");
+        for (String c : all) if (c.startsWith(g) && c.endsWith("Serializer") && !c.equals(g + "serialization/Serializer")) parents.putIfAbsent(c, g + "serialization/Serializer");
         solid.addAll(parents.keySet());
         solid.addAll(parents.values());
         parents.put("de/golfgl/gdx/controllers/ControllerMenuStage", "com/badlogic/gdx/scenes/scene2d/Stage");

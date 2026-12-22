@@ -8,11 +8,22 @@ INSTALL
 3. Put your .vrm files in VRoidAvatars/avatars.
 4. Start the game from Steam as usual.
 
+UPDATING FROM AN EARLIER VERSION
+Copy the new VRoidAvatars.jar over the old one. Your choices are kept.
+
 IN THE GAME
 Insert   opens the window where you pick an avatar for each hero
 Home     switches all avatars on or off
 Your heroes appear in the window once they are on screen in a campaign.
 Size and Head make an avatar or its head bigger or smaller.
+The window lists heroes by full name. A choice is for that hero everywhere: in
+battle, on the character sheet, in comics, and in later campaigns if the hero
+returns from your legacy. It stays when you rename the hero.
+
+ITEMS
+Avatars hold the hero's weapon and off-hand item, using the game's pictures.
+Weapons that the game shows as put away are not in the hands. "Items in hands"
+at the top of the window switches this off.
 
 MIXAMO ANIMATIONS (optional)
 Without any, avatars stand, breathe and blink, and follow the game's own
@@ -34,7 +45,7 @@ avatar's name (for Mira.vrm: animations/Mira) and put them there.
 Press Refresh in the window after adding files.
 
 GOOD TO KNOW
-Gear and transformations are not shown on avatars.
+Armor and transformations are not shown on avatars.
 If a game update or Steam's "verify files" removes the mod, copy config.json
 again. If something goes wrong, VRoidAvatars/log.txt says what.
 To change the keys, edit key.menu and key.toggle in VRoidAvatars/settings.txt

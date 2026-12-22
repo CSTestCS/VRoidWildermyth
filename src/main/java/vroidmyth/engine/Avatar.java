@@ -29,6 +29,9 @@ public final class Avatar {
     private boolean loop, previousLoop;
     private final Map<String, Float> mood = new HashMap<>();
     private final Strand[] strands;
+    /** What the hands hold; null for an empty hand. */
+    public Prop right, left;
+    private float rightArm, leftArm;
 
     private static final class Strand {
         VrmModel.Spring s;
@@ -104,6 +107,9 @@ public final class Avatar {
         time += dt * rate;
         previousTime += dt * previousRate;
         fade = Math.min(1, fade + dt / FADE);
+        float step = clock <= dt ? 1 : Math.min(1, dt * 6);
+        rightArm += ((right == null ? 0 : 1) - rightArm) * step;
+        leftArm += ((left == null ? 0 : 1) - leftArm) * step;
         pose();
         matrices();
         if (!model.constraints.isEmpty()) {
@@ -134,6 +140,7 @@ public final class Avatar {
                 q2.slerp(q, blend);
                 q.set(q2);
             }
+            fist(b.getKey(), q);
             if (model.vrm0) q.set(-q.x, q.y, -q.z, q.w); // VRM 0.x avatars face the other way
             // From a change in model axes to this bone's own axes.
             Quaternion parent = raw[i];
@@ -156,15 +163,82 @@ public final class Avatar {
     private void idle(String bone, Quaternion out) {
         float breath = (float) Math.sin(clock * 1.7f), sway = (float) Math.sin(clock * 0.6f);
         switch (bone) {
+            // An arm that holds something is bent, so that the item is up in front.
             case "leftUpperArm": out.setFromAxis(0, 0, 1, -70 + breath); break;
             case "rightUpperArm": out.setFromAxis(0, 0, 1, 70 - breath); break;
-            case "leftLowerArm": out.setFromAxis(0, 1, 0, -12); break;
-            case "rightLowerArm": out.setFromAxis(0, 1, 0, 12); break;
+            case "leftLowerArm": out.setFromAxis(0, 1, 0, -12 - 63 * leftArm); break;
+            case "rightLowerArm": out.setFromAxis(0, 1, 0, 12 + 63 * rightArm); break;
             case "spine": out.setFromAxis(1, 0, 0, breath * 0.6f); break;
             case "chest": out.setFromAxis(1, 0, 0, breath * 0.8f); break;
             case "neck": out.setFromAxis(0, 0, 1, sway); break;
             case "head": out.setFromAxis(0, 1, 0, sway * 3); break;
             default: out.idt();
+        }
+    }
+
+    /** Closes the fingers around what the hand holds, whatever the animation does with them. */
+    private void fist(String bone, Quaternion q) {
+        boolean l = bone.startsWith("left");
+        Prop p = l ? left : bone.startsWith("right") ? right : null;
+        if (p == null) return;
+        float side = l ? 1 : -1;
+        if (bone.contains("Thumb")) {
+            if (!bone.contains("Metacarpal")) q.setFromAxis(0, 1, 0, side * (p.hold == Prop.Hold.PALM ? 10 : 35));
+        } else if (bone.contains("Index") || bone.contains("Middle") || bone.contains("Ring") || bone.contains("Little"))
+            q.setFromAxis(0, 0, 1, -side * (p.hold == Prop.Hold.PALM ? 18 : bone.contains("Distal") ? 50 : 78));
+    }
+
+    private final Vector3 along = new Vector3(), thumb = new Vector3(), palm = new Vector3();
+
+    /** Works out where the item in this hand is, for a viewer in the direction of eye. */
+    void place(boolean leftHand, Vector3 eye, Prop.Place out) {
+        Prop p = leftHand ? left : right;
+        String s = leftHand ? "left" : "right";
+        int hand = model.bones.get(s + "Hand"), elbow = model.bones.get(s + "LowerArm");
+        Integer knuckle = model.bones.get(s + "MiddleProximal");
+        VrmModel.Node n = model.nodes[hand];
+        // Directions in the T-pose: fingers point outwards, palms face down, thumbs are in front.
+        along.set(n.restPos).sub(model.nodes[elbow].restPos).nor();
+        thumb.set(0, 0, model.vrm0 ? -1 : 1);
+        palm.set(0, -1, 0);
+        float size = knuckle == null ? model.height * 0.05f : model.nodes[knuckle].restPos.dst(n.restPos);
+        world[hand].getRotation(q, true).mul(q2.set(n.restWorld).conjugate());
+        q.transform(along);
+        q.transform(thumb);
+        q.transform(palm);
+        world[hand].getTranslation(out.grip);
+        world[elbow].getTranslation(v3).sub(out.grip).scl(-1).nor(); // forearm, towards the hand
+        out.edge.set(along);
+        switch (p.hold) {
+            case SHIELD:
+                out.grip.mulAdd(along, size * 0.5f).mulAdd(palm, -size * 0.5f).mulAdd(eye, size * 1.4f);
+                out.up.set(0, 1, 0);
+                return;
+            case PALM:
+                out.grip.mulAdd(along, size).mulAdd(palm, size * 0.35f);
+                out.up.set(0, 1, 0);
+                return;
+            case AIM:
+                out.up.set(along).mulAdd(thumb, 0.4f);
+                out.edge.set(thumb);
+                break;
+            default:
+                out.up.set(thumb).mulAdd(along, p.hold == Prop.Hold.POLE ? 0.1f : 0.35f);
+        }
+        out.grip.mulAdd(along, size * 0.85f).mulAdd(palm, size * 0.35f);
+        out.up.nor();
+        if (p.hold == Prop.Hold.POLE) {
+            // With the arm hanging down a pole would lie flat in the air; let it stand on the ground instead.
+            float hanging = Math.max(0, Math.min(1, (-v3.y - 0.5f) / 0.35f));
+            hanging = hanging * hanging * (3 - 2 * hanging);
+            out.up.lerp(v3.set(thumb.x * 0.15f, 1, thumb.z * 0.15f), hanging).nor();
+        }
+        // A flat picture seen end-on would disappear, so never let it point straight at the viewer.
+        float depth = out.up.dot(eye), most = 0.6f;
+        if (Math.abs(depth) > most) {
+            out.up.mulAdd(eye, -depth);
+            if (out.up.len2() < 1e-4f) out.up.set(0, 1, 0).mulAdd(eye, -eye.y);
+            out.up.nor().scl((float) Math.sqrt(1 - most * most)).mulAdd(eye, Math.signum(depth) * most);
         }
     }
 
